@@ -1,128 +1,103 @@
 # luigi-back
 
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+Backend de Luigi. TypeScript + [NestJS](https://docs.nestjs.com) 12, Bun, ESM, Vitest, oxlint, prettier.
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+El código se agrupa primero por funcionalidad (módulo) y, dentro de cada módulo, por responsabilidad. Aplica Clean Code (separación de responsabilidades, nombres que expresan intención) con capas inspiradas en Clean Architecture.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
-
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+## Comandos
 
 ```bash
-$ bun install
+bun install
+bun run start:dev     # watch
+bun run start         # normal
+bun run build && bun run start:prod
+bun run test          # unit (Vitest)
+bun run test:e2e
+bun run test:cov
+bun run lint          # oxlint
+bun run format        # prettier
 ```
 
-## Compile and run the project
+Config en `.env` (ignorado por git). `PORT` por defecto 3000.
 
-```bash
-# development
-$ bun run start
+## Mapa de directorios
 
-# watch mode
-$ bun run start:dev
-
-# production mode
-$ bun run start:prod
+```text
+src/
+├── main.ts                     # Arranque de la aplicación web
+├── app.module.ts               # Composición de la aplicación
+├── cli.ts                      # Arranque de la CLI (si se agrega)
+├── commands/                   # Adaptadores de entrada para la CLI
+├── <recurso>/                  # Módulo organizado por capas
+│   ├── <recurso>.module.ts
+│   ├── <recurso>.controller.ts # y/o <recurso>.resolver.ts
+│   ├── application/
+│   │   ├── dto/
+│   │   └── use-cases/
+│   ├── domain/
+│   │   ├── entities/
+│   │   └── ports/
+│   ├── infrastructure/
+│   └── interface/
+├── common/                     # Transversal, expuesto vía CommonModule
+└── shared/                     # Código compartido (p. ej. excepciones)
 ```
 
-## Run tests
+- Agrupar por módulo deja entrada, orquestación y dependencias de una funcionalidad en la misma carpeta.
+- `main.ts` configura app y validación global. `cli.ts` reutiliza el módulo raíz para ejecutar comandos con los providers de Nest.
+- Una pieza usada por una sola funcionalidad vive en su módulo; solo lo transversal va a `common/` o `shared/`.
+- Módulos simples pueden omitir capas que no necesitan (`domain/`, `interface/`…). No crear carpetas vacías.
 
-```bash
-# unit tests
-$ bun run test
+## Responsabilidades dentro de un módulo
 
-# e2e tests
-$ bun run test:e2e
+| Ubicación | Qué contiene | Por qué vive ahí |
+| --- | --- | --- |
+| Raíz del módulo | `*.module.ts`, `*.controller.ts`, `*.resolver.ts` | Puntos de entrada HTTP/GraphQL y registro de dependencias a la vista. |
+| `application/` | Casos de uso y DTO de entrada (`Input`, `Args` de GraphQL incluidos) | Orquestación en operaciones con nombre explícito, invocables desde varios puntos de entrada. |
+| `domain/` | Entidades y puertos (contratos) | Expresa qué necesita el módulo con tipos que admiten varias implementaciones. |
+| `infrastructure/` | Implementaciones de puertos e integraciones técnicas (servicios externos, guardas, interceptores) | Aísla el código que cambia al sustituir una integración o ajustar el framework. |
+| `interface/` | Tipos de salida GraphQL | Ubicación visible de lo que el resolver expone. |
 
-# test coverage
-$ bun run test:cov
+`common/` agrupa piezas transversales (contexto de solicitud, generación de UUID…) que `CommonModule` expone a otros módulos. `shared/` contiene código reutilizable como excepciones.
+
+## Flujo de una operación
+
+Controller/resolver/comando CLI **adapta** la entrada (DTO/Input) y **delega** en `XxxUseCase.execute(...)`. El caso de uso orquesta y depende de puertos, no de implementaciones.
+
+```text
+controller | resolver | command ──► use-case.execute(dto) ──► Port (interfaz)
+                                                                   ▲
+                                              Module: { provide: 'XxxPort', useClass: XxxAdapter }
 ```
 
-## Deployment
+- El caso de uso recibe por constructor una dependencia tipada con la interfaz del puerto.
+- El módulo vincula el token del puerto con su adaptador (`useClass`). Sustituir el adaptador = cambiar el provider; el caso de uso no cambia.
+- Entre módulos: `exports` del que provee, `imports` del que consume.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Convenciones para agregar código
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Al crear un recurso nuevo, seguir estas reglas:
 
-```bash
-$ bun install -g @nestjs/mau
-$ mau deploy
-```
+- Controladores y resolvers en la raíz del módulo (`.controller.ts`, `.resolver.ts`). Solo adaptan entrada/salida y delegan al caso de uso. Sin lógica de negocio.
+- Casos de uso: nombre con verbo (`create-person.use-case.ts`), en `application/use-cases/`, punto de entrada `execute(...)`. Una operación por caso de uso.
+- Puertos en `domain/ports/` con sufijo `.port.ts`; implementaciones en `infrastructure/`. Registrar provider en `.module.ts`.
+- Tipos de entrada/salida: `.dto.ts`, `.input.ts`, `.args.ts` (entrada, en `application/dto/`) y `.graphql-type.ts` (salida, en `interface/`).
+- Nombres que expresan intención; funciones pequeñas, una responsabilidad.
+- Nombres de carpeta canónicos: `use-cases/`, `infrastructure/`, `dto/`.
+- Entidades en `domain/entities/`.
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Proyecto ESM
 
-## Observability
+- Imports relativos terminan en `.js` (`import { X } from './x.js'`).
+- `__dirname` no existe: usar `import.meta.dirname`.
+- Tests `*.spec.ts` junto al código; e2e en `test/`. Mocks con `vi.fn()`, no `jest.fn()`.
+- Cubrir con tests enfocados el comportamiento que se cambia.
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+## Observabilidad
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+Instrumentado con NestJS Observe. Sin `OBSERVE_APP_KEY` no envía telemetría. Para enlazar: `npx @nestjs/observe link` (escribe las claves en `.env`).
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## Recursos
 
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- [Docs NestJS](https://docs.nestjs.com) · [índice para LLMs](https://docs.nestjs.com/llms.txt)
+- `AGENTS.md`: guía para agentes sobre paquetes first-party de Nest.
